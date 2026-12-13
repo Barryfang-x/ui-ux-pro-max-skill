@@ -13,8 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: true
 
@@ -23,19 +24,19 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Add upstream and fetch
+      - name: Sync source and keep fork workflows
+        shell: bash
         run: |
-          git remote add upstream https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git || true
-          git fetch upstream
-
-      - name: Checkout default branch
-        run: |
-          git checkout main
-
-      - name: Merge upstream changes
-        run: |
-          git merge upstream/main --no-edit
-
-      - name: Push changes back to fork
-        run: |
-          git push origin main
+          set -euo pipefail
+          git fetch --no-tags https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git main
+          upstream=$(git rev-parse FETCH_HEAD)
+          target=refs/heads/main
+          git merge-base --is-ancestor "$upstream" HEAD && exit 0
+          if ! git merge --no-ff --no-commit "$upstream"; then
+            git rev-parse --verify MERGE_HEAD >/dev/null
+            git diff --quiet --diff-filter=U -- . ':(exclude).github/workflows/**' || exit 1
+          fi
+          git rm -r -f --ignore-unmatch -- .github/workflows
+          git restore --source=HEAD --staged --worktree -- .github/workflows
+          git commit -m "Sync upstream source while preserving fork workflow policy"
+          git push origin "HEAD:$target"
